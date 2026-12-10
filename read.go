@@ -1,4 +1,4 @@
-// Copyright 2020, 2022 Tamás Gulácsi.
+// Copyright 2020, 2026 Tamás Gulácsi.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -29,6 +29,7 @@ import (
 
 	"github.com/extrame/xls"
 	"github.com/klauspost/compress/zstd"
+	"github.com/spkg/bom"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -281,9 +282,14 @@ func (cfg *Config) Open(fileName string) error {
 	if cfg.rdr == nil {
 		cfg.rdr = cfg.file
 	}
-	_, err = cfg.Type()
-	if err != nil {
+	if typ, err := cfg.Type(); err != nil {
 		return fmt.Errorf("type %s: %w", cfg.fileName, err)
+	} else if typ.Type == Csv {
+		r := cfg.rdr
+		cfg.rdr = struct {
+			io.Reader
+			io.Closer
+		}{bom.NewReader(r), r}
 	}
 	if slog.Default().Enabled(context.Background(), slog.LevelDebug) {
 		slog.Debug("opened", "file", fmt.Sprintf("%+v", cfg.file), "rdr", fmt.Sprintf("%+v", cfg.rdr))
@@ -610,7 +616,7 @@ func ReadCSV(ctx context.Context, fn func(context.Context, Row) error, r io.Read
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	br := bufio.NewReader(r)
+	br := bufio.NewReader(bom.NewReader(r))
 	if b, _ := br.Peek(3); len(b) >= 3 &&
 		b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { // UTF8-BOM
 		br.Discard(3)
